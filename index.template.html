@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paradisz Mozi – FPS élmény</title>
+<style>
+  :root { --gold:#d9ad4a; --gold2:#ffcf5a; --ink:#0b0a10; --panel:rgba(14,12,20,.92); --pink:#ff4f9a; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:#000; overflow:hidden; font-family: Georgia, 'Times New Roman', serif; color:#f3ecdc; user-select:none; }
+  canvas#c { position:fixed; inset:0; width:100%; height:100%; display:block; }
+  #hud { position:fixed; inset:0; pointer-events:none; }
+  #cross { position:absolute; left:50%; top:50%; width:6px; height:6px; margin:-3px; border-radius:50%; background:rgba(255,255,255,.75); box-shadow:0 0 6px rgba(0,0,0,.8); }
+  #objwrap { position:absolute; left:18px; top:16px; max-width:min(440px,70vw); background:linear-gradient(135deg,rgba(14,12,20,.78),rgba(14,12,20,.55)); border:1px solid rgba(217,173,74,.45); border-radius:10px; padding:10px 14px; backdrop-filter:blur(6px); }
+  #objwrap .h { font:600 11px/1 Arial,sans-serif; letter-spacing:.18em; color:var(--gold); text-transform:uppercase; margin-bottom:6px; }
+  #obj { font-size:15px; line-height:1.4; } #obj em { color:var(--gold2); font-style:normal; } #obj b { color:var(--gold2); }
+  #ticketchip { display:none; margin-top:8px; padding-top:8px; border-top:1px dashed rgba(217,173,74,.4); font-size:13px; color:#e9dcc0; }
+  #moneywrap { position:absolute; right:18px; top:16px; background:rgba(14,12,20,.7); border:1px solid rgba(217,173,74,.45); border-radius:10px; padding:8px 14px; font:600 16px Arial,sans-serif; color:var(--gold2); }
+  #moneywrap small { display:block; font:600 10px Arial; letter-spacing:.18em; color:#b9a77a; text-transform:uppercase; }
+  #prompt { position:absolute; left:50%; bottom:22%; transform:translateX(-50%); padding:9px 16px; background:rgba(10,9,14,.82); border:1px solid var(--gold); border-radius:30px; font:600 16px Arial,sans-serif; opacity:0; transition:opacity .15s; white-space:nowrap; box-shadow:0 0 18px rgba(217,173,74,.25); }
+  #prompt.on { opacity:1; }
+  kbd { display:inline-block; min-width:26px; padding:2px 7px; margin-right:8px; border-radius:5px; background:var(--gold); color:#1a1205; font:700 14px Arial; text-align:center; }
+  #subs { position:absolute; left:50%; bottom:7%; transform:translateX(-50%); max-width:min(900px,86vw); padding:10px 18px; background:rgba(0,0,0,.55); border-radius:8px; font:500 22px/1.35 Arial,sans-serif; text-align:center; text-shadow:0 1px 3px #000; opacity:0; transition:opacity .25s; }
+  #subs.on { opacity:1; } #subs b { color:var(--gold2); font-weight:600; }
+  #toast { position:absolute; left:50%; top:13%; transform:translate(-50%,-8px); max-width:min(640px,86vw); padding:12px 20px; background:rgba(14,12,20,.9); border:1px solid var(--gold); border-radius:10px; font:500 16px/1.4 Arial,sans-serif; text-align:center; opacity:0; transition:all .3s; }
+  #toast.on { opacity:1; transform:translate(-50%,0); }
+  #help { position:absolute; left:18px; bottom:14px; font:12px Arial,sans-serif; color:rgba(255,255,255,.55); }
+  #help kbd { background:rgba(255,255,255,.18); color:#fff; font-size:11px; min-width:20px; padding:1px 5px; margin-right:3px; }
+  .overlay { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; text-align:center; transition:opacity .5s; z-index:20; }
+  #start { background:radial-gradient(ellipse at 50% 40%,rgba(30,10,40,.55),rgba(5,3,10,.88)); }
+  #start.off { opacity:0; pointer-events:none; }
+  #start h1 { font-size:clamp(34px,6vw,76px); margin:0 0 4px; letter-spacing:.05em; color:#ffd9ec; text-shadow:0 0 30px var(--pink),0 0 8px var(--pink); font-weight:700; }
+  #start .sub { color:var(--gold); letter-spacing:.35em; font:600 13px Arial; text-transform:uppercase; margin-bottom:30px; }
+  #start button, .panel button { font:700 16px Arial,sans-serif; letter-spacing:.06em; padding:13px 30px; border-radius:40px; border:0; background:linear-gradient(180deg,#ffd978,#d9ad4a); color:#2a1a05; cursor:pointer; box-shadow:0 4px 24px rgba(217,173,74,.35); transition:transform .12s; }
+  #start button:hover,.panel button:hover { transform:translateY(-1px) scale(1.02); }
+  .keys { display:grid; grid-template-columns:repeat(2,auto); gap:6px 26px; margin:30px auto 0; font:14px Arial; color:#cfc6b0; text-align:left; width:fit-content; }
+  .keys kbd { background:#3a3446; color:#fff; }
+  #pause { background:rgba(0,0,0,.6); opacity:0; pointer-events:none; } #pause.on { opacity:1; pointer-events:auto; cursor:pointer; }
+  #pause div { font:600 22px Arial; padding:18px 34px; border:1px solid var(--gold); border-radius:12px; background:var(--panel); }
+  #modal { background:rgba(5,4,10,.72); opacity:0; pointer-events:none; backdrop-filter:blur(3px); }
+  #modal.on { opacity:1; pointer-events:auto; }
+  .panel { width:min(560px,92vw); max-height:92vh; overflow:auto; background:var(--panel); border:1px solid var(--gold); border-radius:16px; padding:26px 28px; box-shadow:0 20px 80px rgba(0,0,0,.7),0 0 40px rgba(217,173,74,.12); user-select:text; }
+  .panel.wide { width:min(1000px,96vw); }
+  .panel h2 { margin:0 0 6px; font-size:26px; color:var(--gold2); } .panel .sub { color:#c9bfa6; font:14px/1.5 Arial; margin-bottom:16px; }
+  .panel .big { font-size:72px; color:var(--gold2); margin:10px 0; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:16px; margin:16px 0; }
+  .card { background:rgba(255,255,255,.04); border:1px solid rgba(217,173,74,.3); border-radius:12px; padding:12px; text-align:left; display:flex; flex-direction:column; }
+  .card img { width:100%; height:min(300px,34vh); border-radius:8px; object-fit:cover; object-position:top; } .card h3 { margin:10px 0 2px; font-size:18px; color:#fff; }
+  .card .g { font:12px Arial; color:var(--gold); text-transform:uppercase; letter-spacing:.1em; } .card p { font:13px/1.4 Arial; color:#bdb4a0; flex:1; }
+  .card button { padding:10px 14px; font-size:14px; } button[disabled] { opacity:.4; cursor:not-allowed; filter:grayscale(.6); }
+  .row { display:flex; gap:12px; justify-content:center; margin-top:18px; flex-wrap:wrap; }
+  .ghost { background:transparent !important; color:var(--gold2) !important; border:1px solid var(--gold) !important; box-shadow:none !important; }
+  .opts { display:grid; gap:10px; margin-top:14px; } .opt { text-align:left; border-radius:10px !important; padding:13px 18px !important; background:rgba(255,255,255,.06) !important; color:#f3ecdc !important; border:1px solid rgba(217,173,74,.3) !important; box-shadow:none !important; font-weight:500 !important; letter-spacing:0 !important; }
+  .opt:hover:not([disabled]) { border-color:var(--gold) !important; background:rgba(217,173,74,.14) !important; }
+  .opt.ok { background:rgba(60,170,90,.35) !important; border-color:#5fe08a !important; opacity:1 !important; filter:none !important; } .opt.bad { background:rgba(200,50,60,.35) !important; border-color:#ff6a74 !important; opacity:1 !important; filter:none !important; }
+  .ticket { margin:16px auto; width:min(380px,100%); background:linear-gradient(135deg,#f6ebc9,#e6d29c); color:#2a1a05; border-radius:12px; padding:16px 20px; position:relative; box-shadow:0 8px 30px rgba(0,0,0,.5); border:2px dashed rgba(60,40,10,.5); }
+  .ticket .t1 { font:700 12px Arial; letter-spacing:.3em; color:#8a1428; } .ticket .t2 { font:700 24px Georgia; margin:6px 0 10px; }
+  .ticket .t3 { display:flex; justify-content:space-between; font:700 28px Arial; } .ticket .t3 small { display:block; font:600 10px Arial; letter-spacing:.15em; color:#7a5a20; }
+  .ticket .t4 { margin-top:12px; font:12px monospace; letter-spacing:.35em; color:#6a5420; text-align:center; border-top:1px dashed rgba(60,40,10,.5); padding-top:8px; }
+  #loading { position:fixed; inset:0; background:#000; z-index:30; display:none; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud">
+  <div id="cross"></div>
+  <div id="objwrap"><div class="h">Feladat</div><div id="obj"></div><div id="ticketchip"></div></div>
+  <div id="moneywrap"><small>Pénztárca</small><span id="money">5 000 Ft</span></div>
+  <div id="prompt"></div>
+  <div id="subs"></div>
+  <div id="toast"></div>
+  <div id="help"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> mozgás &nbsp; <kbd>Shift</kbd> futás &nbsp; <kbd>E</kbd> interakció &nbsp; <kbd>T</kbd> jegy &nbsp; <kbd>M</kbd> hang &nbsp; <kbd>F</kbd> film tekerése (ülve)</div>
+</div>
+<div id="start" class="overlay">
+  <div>
+    <h1>PARADISZ MOZI</h1>
+    <div class="sub">Egy este a moziban</div>
+    <button id="startBtn">▶ Belépés a moziba</button>
+    <div class="keys"><span><kbd>W A S D</kbd> mozgás</span><span><kbd>Egér</kbd> körbenézés</span><span><kbd>Shift</kbd> futás</span><span><kbd>E</kbd> interakció</span><span><kbd>T</kbd> jegyed megtekintése</span><span><kbd>M</kbd> hang ki/be</span></div>
+    <p style="font:13px Arial;color:#8f8672;margin-top:26px;max-width:520px">Vegyél jegyet, mutasd meg az ellenőrnek, keresd meg a helyed, nézd végig a filmet – a végén kvíz vár. Hangos zenével élvezetesebb. 🎧</p>
+  </div>
+</div>
+<div id="pause" class="overlay"><div>Szünet – kattints a folytatáshoz</div></div>
+<div id="modal" class="overlay"></div>
+<script>/*SCRIPT*/</script>
+</body>
+</html>
