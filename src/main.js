@@ -9,15 +9,18 @@ import { buildTextures } from './textures.js';
 import { FILMS, FilmPlayer } from './films.js';
 import { buildWorld, floorY, seatPos, seatEye, standPos, rowLetter } from './world.js';
 import { Sound } from './audio.js';
+import { createTouch } from './touch.js';
 
 const $ = (s) => document.querySelector(s);
 const params = new URLSearchParams(location.search);
-const LOW = params.get('q') === 'low';
+const TOUCH = window.matchMedia?.('(pointer: coarse)').matches || params.has('touch');
+const LOW = params.get('q') === 'low' || (TOUCH && params.get('q') !== 'high');
+if (TOUCH) document.body.classList.add('touch');
 const fmt = (n) => n.toLocaleString('hu-HU').replace(/ /g, ' ') + ' Ft';
 
 /* ---------- renderer ---------- */
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', canvas: $('#c') });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, LOW ? 1 : 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, LOW ? (TOUCH ? 1.5 : 1) : 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.9;
@@ -117,7 +120,7 @@ function closeModal() {
   S.modal = false; ui.modal.classList.remove('on'); ui.modal.innerHTML = '';
   lockPointer();
 }
-function lockPointer() { try { const r = renderer.domElement.requestPointerLock?.(); r?.catch?.(() => { }); } catch (e) { /* headless */ } }
+function lockPointer() { if (TOUCH) return; try { const r = renderer.domElement.requestPointerLock?.(); r?.catch?.(() => { }); } catch (e) { /* headless */ } }
 
 function ticketModal() {
   const cards = FILMS.map((f, i) => `
@@ -271,23 +274,44 @@ addEventListener('keydown', (e) => {
   if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
 });
 addEventListener('keyup', (e) => { keys[e.code] = false; if (e.code === 'KeyF') S.ff = false; });
-addEventListener('mousemove', (e) => {
-  if (document.pointerLockElement !== renderer.domElement || S.modal || tween) return;
-  player.yaw -= e.movementX * 0.0022; player.pitch -= e.movementY * 0.0022;
+function lookBy(dx, dy) {
+  if (S.modal || tween || !S.started) return;
+  player.yaw -= dx; player.pitch -= dy;
   player.pitch = THREE.MathUtils.clamp(player.pitch, -1.45, 1.45);
   if (S.seated) { player.yaw = THREE.MathUtils.clamp(player.yaw, -1.0, 1.0); player.pitch = THREE.MathUtils.clamp(player.pitch, -0.55, 0.6); }
+}
+addEventListener('mousemove', (e) => {
+  if (document.pointerLockElement !== renderer.domElement) return;
+  lookBy(e.movementX * 0.0022, e.movementY * 0.0022);
 });
 document.addEventListener('pointerlockchange', () => {
+  if (TOUCH) return;
   const locked = document.pointerLockElement === renderer.domElement;
   if (S.started && !locked && !S.modal) { S.paused = true; $('#pause').classList.add('on'); }
   if (locked) { S.paused = false; $('#pause').classList.remove('on'); }
 });
 $('#pause').addEventListener('click', () => { sound.init(); lockPointer(); S.paused = false; $('#pause').classList.remove('on'); });
+function goFullscreen() {
+  const d = document, el = d.documentElement;
+  if (d.fullscreenElement || d.webkitFullscreenElement) { (d.exitFullscreen || d.webkitExitFullscreen)?.call(d); return; }
+  try { const r = (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el); r?.then?.(() => screen.orientation?.lock?.('landscape').catch(() => { })).catch?.(() => { }); } catch (e) { /* nem támogatott */ }
+}
 function startGame() {
+  if (TOUCH) goFullscreen();
   S.started = true; $('#start').classList.add('off'); sound.init(); lockPointer(); S.paused = false;
   setObjective(); toast('Üdv a Paradisz Moziban! Nézz körül, a pénztár a bal oldalon van.', 5000);
 }
 $('#startBtn').addEventListener('click', startGame);
+
+/* ---------- érintős vezérlés ---------- */
+const touch = TOUCH ? createTouch({
+  canvas: renderer.domElement, onLook: lookBy,
+  onInteract: () => { if (S.started && !S.modal && !S.paused && current) current.it.action(); },
+  onTicket: () => { if (S.ticket) toast(`Jegyed: ${S.ticket.film.title} – ${rowLetter(S.ticket.k)} sor, ${S.ticket.n}. szék`, 4000); },
+  onMute: () => { const m = sound.toggleMute(); toast(m ? 'Hang kikapcsolva' : 'Hang bekapcsolva', 1200); return m; },
+  onFullscreen: goFullscreen,
+}) : null;
+if (TOUCH) ui.prompt.addEventListener('pointerdown', (e) => { e.preventDefault(); if (current && !S.modal) current.it.action(); });
 
 /* ---------- mozgás és ütközés ---------- */
 function resolve() {
@@ -304,13 +328,15 @@ function resolve() {
   }
 }
 function walk(dt) {
-  const f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
-  const s = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
-  const sprint = keys.ShiftLeft || keys.ShiftRight;
+  let f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
+  let s = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
+  if (touch) { f -= touch.state.y; s += touch.state.x; }
+  const mag = Math.min(1, Math.hypot(f, s));
+  const sprint = keys.ShiftLeft || keys.ShiftRight || (touch && touch.sprint());
   const sp = sprint ? 4.6 : 2.8;
   const sy = Math.sin(player.yaw), cy = Math.cos(player.yaw);
   const tx = (-sy * f + cy * s), tz = (-cy * f - sy * s); const len = Math.hypot(tx, tz) || 1;
-  const want = (f || s) && !S.modal && !S.paused ? { x: (tx / len) * sp, z: (tz / len) * sp } : { x: 0, z: 0 };
+  const want = (f || s) && mag > 0.01 && !S.modal && !S.paused ? { x: (tx / len) * sp * mag, z: (tz / len) * sp * mag } : { x: 0, z: 0 };
   player.vel.x += (want.x - player.vel.x) * Math.min(1, dt * 10); player.vel.z += (want.z - player.vel.z) * Math.min(1, dt * 10);
   const ox = player.pos.x, oz = player.pos.z;
   player.pos.x += player.vel.x * dt; resolve(); player.pos.z += player.vel.z * dt; resolve();
@@ -346,6 +372,7 @@ function frame() {
   else { camera.position.set(Math.sin(time * 0.15) * 1.5, 1.9, 5.8); camera.rotation.set(-0.05, Math.sin(time * 0.15) * 0.2, 0, 'YXZ'); }
 
   const fovT = S.seated ? 56 : 72; if (Math.abs(camera.fov - fovT) > 0.05) { camera.fov += (fovT - camera.fov) * Math.min(1, dt * 3); camera.updateProjectionMatrix(); }
+  if (touch) { S.ff = touch.state.ff; touch.update({ started: S.started, modal: S.modal || S.paused, seated: S.seated, filming: film.mode === 'film', canInteract: !!current, hasTicket: !!S.ticket }); }
   const filmDt = dt * (S.ff && S.seated && film.mode === 'film' ? 5 : 1);
   film.update(filmDt);
   if (film.mode === 'film' && !S.musicOn) { S.musicOn = true; sound.setMusic(S.ticket.film.music); }
